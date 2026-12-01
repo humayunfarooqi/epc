@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Electricity Bill Calculator</title>
+<style>
+:root{font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#142033;background:#f3f6fa}
+body{margin:0;padding:16px;max-width:760px;margin-inline:auto}
+h1{font-size:1.35rem;margin:8px 0 16px}
+.panel{background:white;border:1px solid #dbe3ed;border-radius:14px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+label{font-size:.88rem;font-weight:600;display:block}
+input{box-sizing:border-box;width:100%;padding:11px;margin-top:5px;border:1px solid #bac7d6;border-radius:8px;font:inherit}
+button{border:0;border-radius:9px;padding:12px 14px;font-weight:700;background:#0b3974;color:white;margin:8px 6px 0 0}
+button.secondary{background:#e2edfa;color:#0b3974}
+table{width:100%;border-collapse:collapse;background:white;font-size:.9rem}
+th{background:#0b3974;color:white;text-align:left}
+td,th{padding:10px 8px;border:1px solid #14539a}
+.total{background:#d9ecff;font-weight:800}
+.grand{background:#0b3974;color:white;font-weight:800;font-size:1.05rem}
+small{color:#5d6b7b}
+@media(max-width:480px){.grid{grid-template-columns:1fr}table{font-size:.78rem}td,th{padding:8px 5px}}
+</style><link rel="manifest" href="manifest.json"><meta name="theme-color" content="#0b3974"></head>
+<body>
+<h1>Electricity Bill Calculator</h1>
+<div class="panel">
+<div class="grid">
+<label>Electricity units<input id="units" type="number" step="0.01" value="210.65"></label>
+<label>Energy + GST rate<input id="energyRate" type="number" step="0.0001" value="54.50"></label>
+<label>OPC rate<input id="opcRate" type="number" step="0.0001" value="9.9"></label>
+<label>FPA rate<input id="fpaRate" type="number" step="0.0001" value="1.1086"></label>
+<label>Maintenance (Rs.)<input id="maintenance" type="number" step="0.01" value="2300"></label>
+<label>Rent (Rs.)<input id="rent" type="number" step="0.01" value="71000"></label>
+</div>
+<button onclick="calculate()">Calculate</button>
+<button class="secondary" onclick="shareBill()">Share bill image</button>
+<button class="secondary" onclick="downloadBill()">Save image</button>
+<small id="status">Values are saved on this device as you edit them.</small>
+</div>
+<div class="panel" id="bill">
+<table>
+<thead><tr><th>Description</th><th>Calculation</th><th>Amount (Rs.)</th></tr></thead>
+<tbody id="rows"></tbody>
+</table>
+</div>
+<canvas id="canvas" style="display:none"></canvas>
+<script>
+const ids=['units','energyRate','opcRate','fpaRate','maintenance','rent'];
+const fmt=n=>Number(n).toLocaleString('en-PK',{minimumFractionDigits:2,maximumFractionDigits:2});
+function vals(){return Object.fromEntries(ids.map(id=>[id,Number(document.getElementById(id).value)||0]));}
+function calculate(){
+ const v=vals(); localStorage.setItem('electricityBillValues',JSON.stringify(v));
+ const energy=v.units*v.energyRate, opc=v.units*v.opcRate, fpa=v.units*v.fpaRate;
+ const electricity=energy+opc+fpa, total=electricity+v.maintenance+v.rent;
+ const rows=[
+ ['Energy + GST Charges',`${v.units.toFixed(2)} × ${v.energyRate}`,energy],
+ ['OPC',`${v.units.toFixed(2)} × ${v.opcRate}`,opc],
+ ['FPA',`${v.units.toFixed(2)} × ${v.fpaRate}`,fpa],
+ ['Total Electricity Bill','',electricity,'total'],
+ ['Maintenance Charges','—',v.maintenance],
+ ['Rent','—',v.rent],
+ ['Total Amount','',total,'grand']];
+ document.getElementById('rows').innerHTML=rows.map(r=>`<tr class="${r[3]||''}"><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td></tr>`).join('');
+ document.getElementById('status').textContent='Calculated. Your latest values are saved on this device.';
+}
+function drawImage(){
+ calculate();
+ const v=vals(), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
+ const rows=[...document.querySelectorAll('#rows tr')].map(tr=>[...tr.children].map(td=>td.textContent));
+ const w=1200,rowH=92,headH=100,pad=32,h=pad*2+headH+rows.length*rowH;
+ canvas.width=w;canvas.height=h;
+ ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
+ const cols=[32,480,820,1168];
+ ctx.fillStyle='#0b3974';ctx.fillRect(pad,pad,w-2*pad,headH);
+ ctx.font='bold 31px Arial';ctx.fillStyle='white';
+ ['Description','Calculation','Amount (Rs.)'].forEach((t,i)=>ctx.fillText(t,cols[i]+18,pad+60));
+ rows.forEach((r,i)=>{
+  const y=pad+headH+i*rowH;
+  ctx.fillStyle=i===3?'#d9ecff':i===6?'#0b3974':'#fff';ctx.fillRect(pad,y,w-2*pad,rowH);
+  ctx.strokeStyle='#14539a';ctx.lineWidth=2;ctx.strokeRect(pad,y,w-2*pad,rowH);
+  ctx.fillStyle=i===6?'white':'#101820';ctx.font=(i===3||i===6?'bold ':'')+'27px Arial';
+  ctx.fillText(r[0],cols[0]+18,y+56);
+  ctx.fillText(r[1],cols[1]+18,y+56);
+  ctx.textAlign='right';ctx.fillText(r[2],cols[3]-18,y+56);ctx.textAlign='left';
+ });
+ return new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+}
+async function shareBill(){
+ const blob=await drawImage();const file=new File([blob],'electricity-bill.png',{type:'image/png'});
+ if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Electricity Bill'});}
+ else {downloadBlob(blob);document.getElementById('status').textContent='Image downloaded. Attach it in WhatsApp or another app to share.';}
+}
+async function downloadBill(){const blob=await drawImage();downloadBlob(blob);}
+function downloadBlob(blob){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='electricity-bill.png';a.click();URL.revokeObjectURL(a.href);}
+ids.forEach(id=>document.getElementById(id).addEventListener('input',()=>{localStorage.setItem('electricityBillValues',JSON.stringify(vals()));calculate();}));
+try{const saved=JSON.parse(localStorage.getItem('electricityBillValues')||'null');if(saved)ids.forEach(id=>{if(saved[id]!==undefined)document.getElementById(id).value=saved[id];});}catch(e){}
+calculate();
+</script><script>if("serviceWorker" in navigator){navigator.serviceWorker.register("./sw.js").catch(()=>{});}</script></body></html>
