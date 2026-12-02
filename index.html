@@ -63,27 +63,29 @@ function calculate(){
  document.getElementById('rows').innerHTML=rows.map(r=>`<tr class="${r[3]||''}"><td>${r[0]}</td><td>${r[1]}</td><td>${fmt(r[2])}</td></tr>`).join('');
  document.getElementById('status').textContent='Calculated. Your latest values are saved on this device.';
 }
-function drawImage(){
+async function drawImage(){
  calculate();
- const v=vals(), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d');
- const rows=[...document.querySelectorAll('#rows tr')].map(tr=>[...tr.children].map(td=>td.textContent));
- const w=1200,rowH=92,headH=100,pad=32,h=pad*2+headH+rows.length*rowH;
- canvas.width=w;canvas.height=h;
- ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
- const cols=[32,480,820,1168];
- ctx.fillStyle='#0b3974';ctx.fillRect(pad,pad,w-2*pad,headH);
- ctx.font='bold 31px Arial';ctx.fillStyle='white';
- ['Description','Calculation','Amount (Rs.)'].forEach((t,i)=>ctx.fillText(t,cols[i]+18,pad+60));
- rows.forEach((r,i)=>{
-  const y=pad+headH+i*rowH;
-  ctx.fillStyle=i===3?'#d9ecff':i===6?'#0b3974':'#fff';ctx.fillRect(pad,y,w-2*pad,rowH);
-  ctx.strokeStyle='#14539a';ctx.lineWidth=2;ctx.strokeRect(pad,y,w-2*pad,rowH);
-  ctx.fillStyle=i===6?'white':'#101820';ctx.font=(i===3||i===6?'bold ':'')+'27px Arial';
-  ctx.fillText(r[0],cols[0]+18,y+56);
-  ctx.fillText(r[1],cols[1]+18,y+56);
-  ctx.textAlign='right';ctx.fillText(r[2],cols[3]-18,y+56);ctx.textAlign='left';
+ const bill=document.getElementById('bill'), rect=bill.getBoundingClientRect();
+ const width=Math.ceil(rect.width), height=Math.ceil(rect.height), clone=bill.cloneNode(true);
+ // Inline the page's computed styles so the exported image is a snapshot of
+ // the same bill card the user sees, including responsive table sizing.
+ const originals=[bill,...bill.querySelectorAll('*')], copies=[clone,...clone.querySelectorAll('*')];
+ originals.forEach((el,i)=>{
+  const computed=getComputedStyle(el), style=copies[i].style;
+  for(let n=0;n<computed.length;n++){
+   const property=computed[n];style.setProperty(property,computed.getPropertyValue(property),computed.getPropertyPriority(property));
+  }
  });
- return new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+ clone.style.width=`${width}px`;clone.style.margin='0';
+ const markup=new XMLSerializer().serializeToString(clone);
+ const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><foreignObject width="100%" height="100%"><div xmlns="http://www.w3.org/1999/xhtml">${markup}</div></foreignObject></svg>`;
+ const image=new Image(), url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml;charset=utf-8'}));
+ try{
+  await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=url;});
+  const canvas=document.getElementById('canvas'), scale=2;canvas.width=width*scale;canvas.height=height*scale;
+  const ctx=canvas.getContext('2d');ctx.scale(scale,scale);ctx.drawImage(image,0,0,width,height);
+  return await new Promise((resolve,reject)=>canvas.toBlob(blob=>blob?resolve(blob):reject(new Error('Could not create bill image')), 'image/png'));
+ }finally{URL.revokeObjectURL(url);}
 }
 async function shareBill(){
  const blob=await drawImage();const file=new File([blob],'electricity-bill.png',{type:'image/png'});
